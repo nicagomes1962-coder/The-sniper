@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Alvo na multidão</title>
+<meta name="claude:search" content="Jogo 3D de atirador em primeira pessoa com bonecos de desenho. Compare a foto, procure o alvo numa rua de cidade, use a luneta e dispare. Estilo de jogo de procurar e encontrar.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--papel:#f3ecd8;--tinta:#1d2a33;color-scheme:light dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:var(--tinta);font-family:"Courier New",monospace}
+#jogo{position:fixed;inset:0;touch-action:none}
+#mascara{position:fixed;inset:0;display:none;pointer-events:none;background:radial-gradient(circle at center,transparent 0 44vmin,#05080a 45vmin)}
+#mascara:before,#mascara:after{content:"";position:absolute;background:#111}
+#mascara:before{left:calc(50% - 44vmin);width:88vmin;top:50%;height:1px}
+#mascara:after{top:calc(50% - 44vmin);height:88vmin;left:50%;width:1px}
+.p{position:fixed;background:var(--papel);color:var(--tinta);padding:6px;top:calc(10px + env(safe-area-inset-top,0px));text-align:center;font-size:13px;pointer-events:none}
+#foto{display:block;width:112px;height:140px}
+#pista{width:112px;margin-top:4px;font-weight:bold;line-height:1.3}
+button{font-family:inherit;font-weight:bold;font-size:15px;border:3px solid var(--papel);background:var(--tinta);color:var(--papel)}
+.r{position:fixed;bottom:calc(20px + env(safe-area-inset-bottom,0px));width:88px;height:88px;border-radius:50%}
+#tela{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(29,42,51,.8);padding:20px}
+#tela div{background:var(--papel);color:var(--tinta);padding:24px;max-width:340px;line-height:1.5}
+#tela button{margin-top:16px;width:100%;padding:12px}
+</style>
+</head>
+<body>
+<div id="jogo"></div>
+<div id="mascara"></div>
+<div class="p" style="left:10px"><img id="foto" alt="Foto do alvo">Procurado<div id="pista"></div></div>
+<div class="p" id="info" style="right:10px"></div>
+<button class="r" id="luneta" style="left:16px">Luneta</button>
+<button class="r" id="tiro" style="right:16px;background:#c8362b">Atirar</button>
+<div id="tela"><div><h1 id="titulo">Alvo na multidão</h1><p id="texto">Encontre a pessoa da foto na rua, com a ajuda da descrição (como “mala amarela”). Arraste para olhar em volta, abra a luneta para ver os detalhes e atire com o alvo no centro da cruz.<br><br>No computador: Z abre a luneta, espaço atira.</p><button id="comecar">Começar missão</button></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),T=THREE;
+const ren=new T.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));$('jogo').appendChild(ren.domElement);
+const cena=new T.Scene();cena.background=new T.Color('#a9cbe0');cena.fog=new T.Fog('#a9cbe0',60,130);
+const cam=new T.PerspectiveCamera(60,1,.1,300);cam.position.set(0,13,26);cam.rotation.order='YXZ';
+cena.add(new T.HemisphereLight('#ffffff','#6b6459',.85));
+const sol=new T.DirectionalLight('#fff2d6',.6);sol.position.set(20,40,30);cena.add(sol);
+const mats={},mat=cor=>mats[cor]||(mats[cor]=new T.MeshLambertMaterial({color:cor}));
+const caixa=new T.BoxGeometry(1,1,1),bola=new T.SphereGeometry(1,14,10),cil=new T.CylinderGeometry(1,1,1,10),meia=new T.SphereGeometry(1,14,8,0,7,0,1.4);
+function peca(pai,geo,cor,sx,sy,sz,x,y,z){const m=new T.Mesh(geo,mat(cor));m.scale.set(sx,sy,sz);m.position.set(x,y,z);pai.add(m);return m}
+const B=(p,c,...a)=>peca(p,caixa,c,...a);
+
+// cidade
+B(cena,'#9d998f',140,1,90,0,-.5,-5);
+B(cena,'#44484d',140,.1,9,0,.02,-18);
+for(let x=-60;x<60;x+=5)B(cena,'#e8d96a',2.4,.1,.25,x,.05,-18);
+for(let z=-22;z<-13;z+=1.4)B(cena,'#eee',4,.1,.7,0,.08,z);
+B(cena,'#d4cfc4',140,.2,.4,0,.1,-13.3);
+const fachadas=['#b65f48','#d9b47c','#8496a3','#c9c2b4','#7d9178'];
+for(let x=-56,i=0;x<60;x+=10,i++){
+  const h=11+(i*7)%13;
+  B(cena,fachadas[i%5],9.4,h,7,x,h/2,-28);
+  for(let y=4.5;y<h-1;y+=2.6)for(let k=-3;k<=3;k+=2)B(cena,(i+k+y|0)%4?'#2f4656':'#f4dd8c',1.1,1.5,.1,x+k,y,-24.45);
+  B(cena,['#c8362b','#2f6db0','#3f8f5a'][i%3],7,.5,1.4,x,3,-24);
+  B(cena,'#263640',6,2.6,.1,x,1.3,-24.45);
+}
+const carros=[];
+['#c8362b','#f0c02c','#eeeeee','#2f6db0','#333'].forEach((cor,i)=>{
+  const g=new T.Group();B(g,cor,4,.8,1.9,0,.8,0);B(g,cor,2.2,.7,1.8,-.2,1.5,0);B(g,'#263640',2,.45,1.85,-.2,1.5,0);
+  for(const x of[-1.3,1.3])for(const z of[-.9,.9])peca(g,cil,'#151515',.42,.3,.42,x,.42,z).rotation.x=Math.PI/2;
+  g.position.set(i*19-40,0,i%2?-16:-20);g.userData.v=i%2?7:-6;cena.add(g);carros.push(g);
+});
+for(const x of[-23,-12,12,23]){
+  peca(cena,cil,'#6a4a33',.25,3,.25,x,1.5,-11);peca(cena,bola,'#4d7c3f',1.6,1.8,1.6,x,4,-11);
+  peca(cena,cil,'#2b3238',.1,5,.1,x/2,2.5,-12.5);peca(cena,bola,'#ffefb0',.3,.3,.3,x/2,5.1,-12.5);
+}
+for(const x of[-18,18]){B(cena,'#7a5232',3,.25,.9,x,.7,1);B(cena,'#7a5232',3,.8,.15,x,1.2,.6)}
+
+// pessoas: pele, cabelo, penteado, camisa, chapéu, óculos, gravata, calça
+const PELE=['#f6d0b1','#d9a066','#a86b43','#6e4330'],CAB=['#1c1c1c','#7a4a21','#e8c15a','#b4432a','#b8b8b8','#d9579b'],ROUPA=['#c8362b','#2f6db0','#3f8f5a','#e0a526','#7b4b94','#eeeeee','#ef7d22','#20a4a4','#f08fb0','#30343c'],CALCA=['#2b2f3a','#4a6284','#8a7a5c','#7a2e2e','#e4ddcc'],CACHECOL=['','#f4d35e','#1fb6d1','#8c1c13'];
+const N=[4,6,4,10,4,2,2,5,4,2,7],r=n=>Math.random()*n|0;
+const MALA=['','#ffd400','#d62828','#1d5fd1','#2a9d3f','#ff6fae','#f4f4f4'];
+// nomes usados na descrição do alvo
+function descrever(t,i){
+  if(i==10)return 'mala '+['','amarela','vermelha','azul','verde','rosa','branca'][t[10]];
+  if(i==3)return 'camisa '+['vermelha','azul','verde','mostarda','roxa','branca','laranja','turquesa','rosa','preta'][t[3]];
+  if(i==4)return ['','cartola escura','boné vermelho','gorro verde'][t[4]];
+  if(i==5)return 'usa óculos';
+  if(i==8)return 'cachecol '+['','amarelo','azul','vinho'][t[8]];
+  return 'calça '+['preta','azul','bege','vinho','branca'][t[7]];
+}
+function pessoa(t){
+  const[pe,ca,pt,ro,ch,oc,gr,cl,cc,ba,ma]=t,g=new T.Group(),P=PELE[pe],C=CAB[ca],R=ROUPA[ro],E=peca;
+  g.userData.pernas=[-.14,.14].map(x=>{const q=new T.Group();q.position.set(x,.85,0);E(q,cil,CALCA[cl],.11,.85,.11,0,-.42,0);B(q,'#161616',.22,.12,.36,0,-.8,.07);g.add(q);return q});
+  E(g,cil,R,.3,.7,.22,0,1.18,0);E(g,bola,R,.33,.16,.24,0,1.5,0);
+  for(const s of[-1,1]){E(g,cil,R,.08,.62,.08,s*.39,1.2,0).rotation.z=s*.12;E(g,bola,P,.08,.08,.08,s*.43,.85,0)}
+  if(gr)B(g,'#111',.09,.45,.04,0,1.3,.23);
+  E(g,bola,P,.24,.27,.24,0,1.84,0);
+  if(pt!=3)E(g,meia,C,.265,.29,.265,0,1.87,-.02).rotation.x=-.3;
+  if(cc){E(g,cil,CACHECOL[cc],.2,.13,.2,0,1.6,0);B(g,CACHECOL[cc],.13,.42,.07,.16,1.38,.24)}
+  if(ba)B(g,C,.28,.14,.08,0,1.68,.2);
+  if(ma){const M=MALA[ma];B(g,M,.34,.42,.18,.6,.55,0);B(g,'#222',.04,.14,.04,.52,.81,0);B(g,'#222',.04,.14,.04,.68,.81,0);B(g,'#222',.2,.04,.04,.6,.87,0)}
+  if(pt==1)B(g,C,.46,.55,.14,0,1.7,-.2);
+  if(pt==2)E(g,bola,C,.14,.14,.14,0,2.13,-.12);
+  for(const s of[-1,1]){E(g,bola,'#111',.028,.035,.02,s*.08,1.86,.23);
+    if(oc){for(const dy of[-.055,.055])B(g,'#000',.13,.018,.02,s*.085,1.86+dy,.265);for(const dx of[-.065,.065])B(g,'#000',.018,.11,.02,s*.085+dx,1.86,.265)}}
+  if(ch==1){E(g,cil,'#1d2a33',.38,.04,.38,0,2.06,0);E(g,cil,'#1d2a33',.23,.25,.23,0,2.18,0)}
+  if(ch==2){E(g,meia,'#d6422f',.28,.24,.28,0,2,0);B(g,'#d6422f',.3,.04,.26,0,2.02,.3)}
+  if(ch==3){E(g,meia,'#2f8f4e',.28,.34,.28,0,1.98,0);E(g,bola,'#eeeeee',.08,.08,.08,0,2.34,0)}
+  g.scale.setScalar(1.15);return g;
+}
+const fotoR=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});fotoR.setSize(192,240);
+function tirarFoto(t){
+  const s=new T.Scene();s.background=new T.Color('#b9c3c7');s.add(new T.HemisphereLight('#fff','#777',1.1),pessoa(t));
+  const k=new T.PerspectiveCamera(30,.8,.1,10);k.position.set(0,1.45,4.3);fotoR.render(s,k);$('foto').src=fotoR.domElement.toDataURL();
+}
+
+let povo=[],alvo,nivel=1,balas=3,tempo=90,ativo=false,zoom=false,yaw=0,pitch=-.45,antes=0;
+function destino(p){p.userData.d=new T.Vector3(Math.random()*40-20,0,Math.random()*19-9)}
+function novaFase(){
+  povo.forEach(p=>cena.remove(p));povo=[];
+  if(rag){rag.partes.forEach(s=>cena.remove(s.g));rag=null}
+  if(bala){cena.remove(bala.g);bala=null}
+  cam.position.set(0,13,26);
+  const usados=[],qtd=Math.min(40,18+nivel*4);let chaves;
+  for(let i=0;i<qtd;i++){
+    let u;
+    // cada pessoa difere das outras em 4 traços e só o alvo bate com a descrição
+    do{u=N.map(r);if(!i)u[10]=1+r(6)}while(i&&(usados.some(v=>v.filter((x,j)=>x!=u[j]).length<4)||chaves.every(j=>u[j]==usados[0][j])));
+    if(!i)chaves=[10,3,u[4]?4:u[5]?5:u[8]?8:7];
+    usados.push(u);
+    const p=pessoa(u);destino(p);p.position.copy(p.userData.d);destino(p);p.userData.f=Math.random()*9;p.userData.v=.5+Math.random()*.6;
+    cena.add(p);povo.push(p);
+  }
+  alvo=povo[0];tirarFoto(usados[0]);
+  $('pista').textContent=chaves.map(j=>descrever(usados[0],j)).join(', ');
+  balas=3;tempo=90;yaw=0;pitch=-.45;mirar(false);ativo=true;$('tela').style.display='none';
+}
+function medir(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;mirar(zoom)}
+function mirar(z){zoom=z;cam.fov=z?18:cam.aspect<1?72:52;cam.updateProjectionMatrix();$('mascara').style.display=z?'block':'none';$('luneta').textContent=z?'Sair':'Luneta'}
+addEventListener('resize',medir);medir();
+const raio=new T.Raycaster(),centro=new T.Vector2();
+// ragdoll: pontos com gravidade ligados por hastes
+let rag=null,sobra=0;
+function ragdoll(p,dir,onde){
+  p.userData.caiu=true;p.updateMatrixWorld(true);
+  const pts=[[0,1.84],[0,1.45],[0,.85],[-.43,.85],[.43,.85],[-.14,.05],[.14,.05]].map(([x,y])=>{const a=p.localToWorld(new T.Vector3(x,y,0));return{p:a,a:a.clone()}});
+  for(const q of pts){const f=Math.max(.15,1-q.p.distanceTo(onde)/1.4);q.a.addScaledVector(dir,-.16*f);q.a.y-=.025*f}
+  const partes=[[1,0],[2,1],[1,3],[1,4],[2,5],[2,6]].map(([i,j])=>{const g=new T.Group();g.position.copy(pts[i].p);cena.add(g);g.updateMatrixWorld();return{g,i,j,d:pts[j].p.clone().sub(pts[i].p).normalize()}});
+  for(const m of[...p.children]){
+    const{x,y}=m.position,perna=p.userData.pernas.indexOf(m);
+    partes[perna>=0?4+perna:Math.abs(x)>=.38&&y<1.55?(x<0?2:3):y>=1.66?0:1].g.attach(m);
+  }
+  const h=(i,j,min)=>[i,j,pts[i].p.distanceTo(pts[j].p)*(min||1),!!min];
+  rag={pts,partes,hastes:[...partes.map(s=>h(s.i,s.j)),h(0,2,.9),h(1,5,.7),h(1,6,.7),h(5,6,.9),h(3,2,.6),h(4,2,.6)]};
+}
+function simular(dt){
+  if(!rag)return;
+  const{pts,partes,hastes}=rag;
+  for(sobra+=dt;sobra>=1/60;sobra-=1/60){
+    for(const q of pts){const v=q.p.clone().sub(q.a).multiplyScalar(.99);q.a.copy(q.p);q.p.add(v);q.p.y-=12/3600}
+    for(let n=0;n<8;n++){
+      for(const[i,j,l,soMin]of hastes){
+        const d=pts[j].p.clone().sub(pts[i].p),c=d.length();if(!c||soMin&&c>=l)continue;
+        d.multiplyScalar((c-l)/c/2);pts[i].p.add(d);pts[j].p.sub(d);
+      }
+      for(const q of pts)if(q.p.y<.18){q.p.y=.18;q.a.x+=(q.p.x-q.a.x)*.1;q.a.z+=(q.p.z-q.a.z)*.1}
+    }
+  }
+  for(const s of partes){s.g.position.copy(pts[s.i].p);s.g.quaternion.setFromUnitVectors(s.d,pts[s.j].p.clone().sub(pts[s.i].p).normalize())}
+}
+// câmera lenta: acompanha a bala até o alvo
+let bala=null;
+function dispararBala(alvoPonto,dir){
+  ativo=false;
+  const g=new T.Group();
+  peca(g,cil,'#d9a93c',.06,.22,.06,0,0,0);peca(g,bola,'#d9a93c',.06,.1,.06,0,.11,0);
+  const rastro=new T.Mesh(cil,new T.MeshBasicMaterial({color:'#fff',transparent:true,opacity:.35}));rastro.scale.set(.018,1.2,.018);rastro.position.y=-.75;g.add(rastro);
+  g.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir);cena.add(g);
+  const d=dir.clone();
+  bala={g,d,u:0,ini:cam.position.clone().addScaledVector(d,1.5),fim:alvoPonto.clone(),lado:new T.Vector3().crossVectors(d,new T.Vector3(0,1,0)).normalize()};
+}
+function cinema(dt){
+  const b=bala,antesU=b.u;b.u=Math.min(1,b.u+dt/3.2);
+  b.g.position.lerpVectors(b.ini,b.fim,b.u);
+  const s=b.u*b.u*(3-2*b.u),olhar=b.g.position.clone();
+  cam.position.copy(olhar).addScaledVector(b.d,-1.4-1.6*s);cam.position.y+=.28+.25*s;
+  cam.lookAt(olhar.addScaledVector(b.d,3));cam.fov=50;cam.updateProjectionMatrix();$('mascara').style.display='none';
+  if(b.u==1&&antesU<1){
+    b.g.visible=false;ragdoll(alvo,b.d,b.fim);
+    fim(true,'Alvo certo. Sobraram '+Math.ceil(tempo)+' segundos.');
+  }
+}
+function atirar(){
+  if(!ativo)return;
+  if(!zoom)return mirar(true);
+  balas--;navigator.vibrate&&navigator.vibrate(60);
+  cena.updateMatrixWorld();cam.updateMatrixWorld();raio.setFromCamera(centro,cam);
+  const acerto=raio.intersectObjects(cena.children,true)[0];let o=acerto&&acerto.object;
+  while(o&&!povo.includes(o))o=o.parent;
+  pitch+=.012;
+  if(o==alvo)return dispararBala(acerto.point,raio.ray.direction);
+  if(o)ragdoll(o,raio.ray.direction,acerto.point);
+  if(o)fim(false,'Você acertou um inocente.');
+  else if(!balas)fim(false,'Acabaram as balas.');
+}
+function fim(venceu,msg){
+  ativo=false;
+  setTimeout(()=>{mirar(false);$('titulo').textContent=venceu?'Missão cumprida':'Missão fracassada';$('texto').textContent=msg;$('comecar').textContent=venceu?'Próxima missão':'Tentar de novo';nivel=venceu?nivel+1:1;$('tela').style.display='flex'},bala?4500:2800);
+}
+function quadro(ms){
+  const dt=Math.min(.05,(ms-antes)/1000||0);antes=ms;
+  for(const p of povo){
+    const u=p.userData;
+    if(u.caiu||!ativo)continue;
+    const v=u.d.clone().sub(p.position),d=v.length();
+    if(d<.3){destino(p);continue}
+    p.position.addScaledVector(v,u.v*dt/d);p.rotation.y=Math.atan2(v.x,v.z);
+    u.pernas.forEach((q,i)=>q.rotation.x=Math.sin(ms/150*u.v+u.f+i*Math.PI)*.4);
+  }
+  for(const g of carros){g.position.x+=g.userData.v*dt*(bala?.08:1);if(Math.abs(g.position.x)>55)g.position.x*=-.98}
+  if(ativo&&(tempo-=dt)<=0){tempo=0;fim(false,'O tempo acabou e o alvo escapou.')}
+  simular(dt*(bala?.3:1));if(bala)cinema(dt);else cam.rotation.set(pitch,yaw,0);ren.render(cena,cam);
+  $('info').innerHTML=`Missão ${nivel}<br>Tempo ${Math.ceil(tempo)}s<br>Balas ${'▮'.repeat(balas)}`;
+  requestAnimationFrame(quadro);
+}
+let ant=null,andou=0;const el=ren.domElement,lim=(v,a,b)=>Math.max(a,Math.min(b,v));
+el.onpointerdown=e=>{ant=e;andou=0;el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{
+  if(!ant)return;
+  const k=cam.fov*Math.PI/180/innerHeight,dx=e.clientX-ant.clientX,dy=e.clientY-ant.clientY;
+  yaw=lim(yaw+dx*k,-1,1);pitch=lim(pitch+dy*k,-1,.1);andou+=Math.abs(dx)+Math.abs(dy);ant=e;
+};
+el.onpointerup=e=>{if(e.pointerType=='mouse'&&e.button==0&&zoom&&andou<4)atirar();ant=null};
+el.onpointercancel=()=>ant=null;
+el.oncontextmenu=e=>{e.preventDefault();mirar(!zoom)};
+el.onwheel=e=>mirar(e.deltaY<0);
+$('luneta').onclick=()=>mirar(!zoom);$('tiro').onclick=atirar;$('comecar').onclick=novaFase;
+addEventListener('keydown',e=>{if(!ativo)return;if(e.code=='KeyZ')mirar(!zoom);if(e.code=='Space'){e.preventDefault();if(!e.repeat)atirar()}});
+requestAnimationFrame(quadro);
+</script>
+</body>
+</html>
